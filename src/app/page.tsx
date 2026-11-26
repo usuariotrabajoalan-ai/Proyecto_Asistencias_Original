@@ -51,6 +51,8 @@ export default function Home() {
   const router = useRouter();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const ciInputRef = useRef<HTMLInputElement>(null);
+  const employeeSectionRef = useRef<HTMLDivElement>(null);
   const prewarmBestPosRef = useRef<GeolocationPosition | null>(null);
   const prewarmCapturedAtRef = useRef<number>(0);
   const locationRef = useRef<{lat: number, lng: number} | null>(null);
@@ -163,6 +165,14 @@ export default function Home() {
       if (res.ok) {
         const data = await res.json();
         setEmployee(data);
+        // Ocultar teclado móvil automáticamente al verificar al funcionario para que no tape la cámara
+        ciInputRef.current?.blur();
+        if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+        setTimeout(() => {
+          employeeSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 150);
       } else if (res.status === 404) {
         setEmployee(null);
         setError('Empleado no encontrado');
@@ -435,18 +445,29 @@ export default function Home() {
               <label className="text-sm font-medium text-gray-700">Cédula de Identidad</label>
               <div className="flex gap-2">
                 <input
+                  ref={ciInputRef}
                   type="number"
                   inputMode="numeric"
+                  enterKeyHint="search"
                   value={ci}
                   onChange={(e) => {
                     setCi(e.target.value);
                     if (e.target.value === '') setEmployee(null);
                   }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && ci) {
+                      ciInputRef.current?.blur();
+                      handleSearchEmployee(ci);
+                    }
+                  }}
                   className="flex-1 px-4 py-3 sm:py-2 border rounded-lg focus:ring-2 focus:ring-red-800 outline-none text-black text-lg sm:text-base"
                   placeholder="Ej: 1234567"
                 />
                 <button
-                  onClick={() => handleSearchEmployee(ci)}
+                  onClick={() => {
+                    ciInputRef.current?.blur();
+                    handleSearchEmployee(ci);
+                  }}
                   disabled={loading || !ci}
                   className="bg-red-800 text-white px-5 py-3 sm:py-2 rounded-lg hover:bg-red-900 disabled:opacity-50 font-medium"
                 >
@@ -458,7 +479,7 @@ export default function Home() {
             {error && <p className="text-red-500 text-sm text-center font-medium">{error}</p>}
 
             {employee && (
-              <div className="p-4 bg-green-50 border border-green-200 rounded-lg animate-in slide-in-from-top-4">
+              <div ref={employeeSectionRef} className="p-4 bg-green-50 border border-green-200 rounded-lg animate-in slide-in-from-top-4 scroll-mt-4">
                 <p className="text-sm text-green-800 font-semibold mb-1">Empleado verificado:</p>
                 <p className="text-xl font-bold text-gray-800">{employee.firstName} {employee.lastName}</p>
               </div>
@@ -494,6 +515,9 @@ export default function Home() {
                   <div className="pt-2 flex flex-col gap-2">
                     <button
                       onClick={async () => {
+                        if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+                          document.activeElement.blur();
+                        }
                         setLoading(true);
                         setError('');
                         try {
