@@ -15,10 +15,10 @@ export default function IntroSplash() {
       setShow(true);
       sessionStorage.setItem('afemec_splash_seen', 'true');
       
-      // The animation unmounts at 4.1s
+      // Animación compacta (~1.15s) para ingreso ágil
       const timer = setTimeout(() => {
         setShow(false);
-      }, 4100);
+      }, 1150);
       
       return () => clearTimeout(timer);
     }
@@ -37,20 +37,20 @@ export default function IntroSplash() {
         
         {/* Título animado en cascada */}
         <div className="mt-8 flex gap-3 text-4xl sm:text-5xl font-extrabold text-white tracking-widest uppercase">
-          <span className="rise drop-shadow-md" style={{ "--delay": "1.85s" } as React.CSSProperties}>SISTEMA</span>
-          <span className="rise drop-shadow-md text-red-200" style={{ "--delay": "2.0s" } as React.CSSProperties}>AFEMEC</span>
+          <span className="rise drop-shadow-md" style={{ "--delay": "0.25s" } as React.CSSProperties}>SISTEMA</span>
+          <span className="rise drop-shadow-md text-red-200" style={{ "--delay": "0.35s" } as React.CSSProperties}>AFEMEC</span>
         </div>
         
         {/* Línea divisoria */}
         <div 
           className="w-full h-[2px] bg-red-400/50 mt-5 rule-grow shadow-[0_0_10px_rgba(248,113,113,0.5)]"
-          style={{ "--delay": "2.3s" } as React.CSSProperties}
+          style={{ "--delay": "0.4s" } as React.CSSProperties}
         ></div>
         
         {/* Subtítulo */}
         <span 
           className="rise mt-5 text-red-100 tracking-[0.3em] text-sm sm:text-base font-bold bg-black/20 px-4 py-1.5 rounded-full"
-          style={{ "--delay": "2.5s" } as React.CSSProperties}
+          style={{ "--delay": "0.45s" } as React.CSSProperties}
         >
           CONTROL DE ASISTENCIAS
         </span>

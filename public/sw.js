@@ -1,4 +1,4 @@
-const CACHE_NAME = 'afemec-cache-v5';
+const CACHE_NAME = 'afemec-cache-v6';
 const ASSETS_TO_CACHE = [
   '/',
   '/manifest.json',
@@ -32,18 +32,35 @@ self.addEventListener('fetch', (event) => {
   // Ignorar APIs excepto la búsqueda offline de empleados
   if (url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/employees/')) return;
 
-  // Navegaciones HTML y raíz '/': Network-First para ejecutar siempre la última versión del sistema si hay conexión
+  // Navegaciones HTML y raíz '/': Network-First con timeout de 1.5s para no bloquear el inicio si la red móvil está lenta
   if (event.request.mode === 'navigate' || url.pathname === '/') {
     event.respondWith(
-      fetch(event.request)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
-            const responseToCache = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseToCache));
-          }
-          return networkResponse;
-        })
-        .catch(() => caches.match(event.request).then((cached) => cached || caches.match('/')))
+      caches.match(event.request).then((cachedMatch) => {
+        const networkFetch = fetch(event.request)
+          .then((networkResponse) => {
+            if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+              const responseToCache = networkResponse.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseToCache));
+            }
+            return networkResponse;
+          })
+          .catch(() => cachedMatch || caches.match('/'));
+
+        if (!cachedMatch) return networkFetch;
+
+        return new Promise((resolve) => {
+          const timer = setTimeout(() => resolve(cachedMatch), 1500);
+          networkFetch
+            .then((res) => {
+              clearTimeout(timer);
+              resolve(res);
+            })
+            .catch(() => {
+              clearTimeout(timer);
+              resolve(cachedMatch);
+            });
+        });
+      })
     );
     return;
   }

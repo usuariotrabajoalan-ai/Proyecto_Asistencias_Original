@@ -27,7 +27,10 @@ export default function LivenessCamera({ onCapture }: LivenessCameraProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const faceLandmarkerRef = useRef<FaceLandmarker | null>(null);
-  const requestRef = useRef<number | null>(null);
+  const detectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const safetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef<boolean>(true);
+  const verifiedRef = useRef<boolean>(false);
 
   const [isVideoPlaying, setIsVideoPlaying] = useState(false);
   const [isModelLoaded, setIsModelLoaded] = useState(false);
@@ -36,9 +39,36 @@ export default function LivenessCamera({ onCapture }: LivenessCameraProps) {
   const [cameraError, setCameraError] = useState<'permission_denied' | 'not_supported' | 'unknown' | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
+  const stopDetector = () => {
+    if (detectTimerRef.current) {
+      clearTimeout(detectTimerRef.current);
+      detectTimerRef.current = null;
+    }
+    if (safetyTimerRef.current) {
+      clearTimeout(safetyTimerRef.current);
+      safetyTimerRef.current = null;
+    }
+    if (faceLandmarkerRef.current) {
+      try { faceLandmarkerRef.current.close(); } catch {}
+      faceLandmarkerRef.current = null;
+    }
+  };
+
+  const markVerified = (msg: string) => {
+    if (verifiedRef.current || !mountedRef.current) return;
+    verifiedRef.current = true;
+    stopDetector();
+    setIsModelLoaded(true);
+    setIsVerified(true);
+    setInstruction(msg);
+  };
+
   const startCamera = async (isMounted = true) => {
     setCameraError(null);
     setIsVideoPlaying(false);
+    verifiedRef.current = false;
+    setIsVerified(false);
+    setIsModelLoaded(false);
     setInstruction('Iniciando cámara...');
 
     try {
@@ -129,23 +159,22 @@ export default function LivenessCamera({ onCapture }: LivenessCameraProps) {
 
   const initMediaPipe = async (mounted: boolean) => {
     try {
-      if (mounted) setInstruction('Cámara lista. Cargando detector...');
+      if (mounted) setInstruction('Cámara lista. Verificando...');
 
-      // Temporizador de seguridad: Si la IA tarda más de 5 segundos (conexión móvil lenta),
-      // habilitamos la captura para no dejar bloqueado al empleado.
-      const safetyTimer = setTimeout(() => {
-        if (mounted && !isVerified) {
-          setIsModelLoaded(true);
-          setIsVerified(true);
-          setInstruction('Cámara lista. Ya puedes tomar la foto.');
+      // Temporizador de seguridad de 2.5s para no bloquear la captura en móviles o redes lentas
+      safetyTimerRef.current = setTimeout(() => {
+        if (mounted && mountedRef.current && !verifiedRef.current) {
+          markVerified('Cámara lista. Ya puedes tomar la foto.');
         }
-      }, 5000);
+      }, 2500);
 
       const filesetResolver = await FilesetResolver.forVisionTasks(
         "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm"
       );
-      
-      faceLandmarkerRef.current = await FaceLandmarker.createFromOptions(filesetResolver, {
+
+      if (!mounted || !mountedRef.current || verifiedRef.current) return;
+
+      const landmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
         baseOptions: {
           modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
           delegate: "GPU"
@@ -155,40 +184,43 @@ export default function LivenessCamera({ onCapture }: LivenessCameraProps) {
         numFaces: 1
       });
 
-      clearTimeout(safetyTimer);
-
-      if (mounted) {
-        setIsModelLoaded(true);
-        setInstruction('Por favor, PARPADEA para confirmar tu identidad');
-        detectLiveness();
+      if (!mounted || !mountedRef.current || verifiedRef.current) {
+        try { landmarker.close(); } catch {}
+        return;
       }
+
+      if (safetyTimerRef.current) {
+        clearTimeout(safetyTimerRef.current);
+        safetyTimerRef.current = null;
+      }
+      faceLandmarkerRef.current = landmarker;
+      setIsModelLoaded(true);
+      setInstruction('Por favor, PARPADEA para confirmar tu identidad');
+      detectLiveness();
     } catch (aiErr) {
       console.warn('MediaPipe no soportado en esta GPU/móvil, activando modo manual:', aiErr);
       if (mounted) {
-        setIsModelLoaded(true);
-        setIsVerified(true);
-        setInstruction('Cámara lista. Ya puedes tomar la foto.');
+        markVerified('Cámara lista. Ya puedes tomar la foto.');
       }
     }
   };
 
   useEffect(() => {
-    let isMounted = true;
-    startCamera(isMounted);
+    mountedRef.current = true;
+    startCamera(true);
 
     return () => {
-      isMounted = false;
-      if (requestRef.current) cancelAnimationFrame(requestRef.current);
+      mountedRef.current = false;
+      stopDetector();
       if (streamRef.current) streamRef.current.getTracks().forEach(track => track.stop());
-      if (faceLandmarkerRef.current) faceLandmarkerRef.current.close();
     };
   }, []);
 
   const detectLiveness = () => {
-    if (!videoRef.current || !faceLandmarkerRef.current || isVerified) return;
+    if (!mountedRef.current || verifiedRef.current || !videoRef.current || !faceLandmarkerRef.current) return;
 
     const video = videoRef.current;
-    
+
     if (video.currentTime > 0 && !video.paused && !video.ended) {
       try {
         const results = faceLandmarkerRef.current.detectForVideo(video, performance.now());
@@ -198,18 +230,18 @@ export default function LivenessCamera({ onCapture }: LivenessCameraProps) {
           const eyeBlinkRight = blendshapes.find(b => b.categoryName === 'eyeBlinkRight')?.score || 0;
 
           if (eyeBlinkLeft > 0.4 && eyeBlinkRight > 0.4) {
-            setIsVerified(true);
-            setInstruction('¡Identidad verificada! Ya puedes tomar la foto.');
+            markVerified('¡Identidad verificada! Ya puedes tomar la foto.');
             return;
           }
         }
-      } catch (e) {
-        // En caso de micro-error en frame, no romper el loop
+      } catch {
+        // En caso de micro-error en frame, no romper el ciclo
       }
     }
 
-    if (!isVerified) {
-      requestRef.current = requestAnimationFrame(detectLiveness);
+    if (mountedRef.current && !verifiedRef.current) {
+      // Muestreo liviano cada 150ms (~6.6 FPS) en vez de 60 FPS para no trabar el teléfono
+      detectTimerRef.current = setTimeout(detectLiveness, 150);
     }
   };
 

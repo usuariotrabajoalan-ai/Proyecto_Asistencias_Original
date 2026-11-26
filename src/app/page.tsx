@@ -7,6 +7,29 @@ import { useRouter } from 'next/navigation';
 import LivenessCamera from '@/components/LivenessCamera';
 import { evaluateLocation, normalizeEmployeeLocation } from '@/lib/geo';
 
+function LiveClock() {
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  return (
+    <div className="flex flex-col items-center bg-gray-50 px-6 py-3 rounded-2xl border border-gray-100 w-full">
+      <span suppressHydrationWarning className="text-sm font-medium text-gray-500 uppercase tracking-wider">
+        {new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now)}
+      </span>
+      <div className="flex items-center gap-2 mt-1">
+        <Clock className="w-5 h-5 text-red-800" />
+        <span suppressHydrationWarning className="text-2xl font-bold text-gray-900 tracking-wider">
+          {new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(now)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export default function Home() {
   const [ci, setCi] = useState('');
   const [employee, setEmployee] = useState<any>(null);
@@ -19,7 +42,6 @@ export default function Home() {
   const [successName, setSuccessName] = useState('');
   const [successType, setSuccessType] = useState('');
   const [successSede, setSuccessSede] = useState('');
-  const [currentTime, setCurrentTime] = useState(new Date());
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
@@ -39,11 +61,6 @@ export default function Home() {
   }, [location]);
 
   useEffect(() => {
-    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  useEffect(() => {
     if (ci.length >= 6) {
       const timeoutId = setTimeout(() => {
         handleSearchEmployee(ci);
@@ -60,6 +77,13 @@ export default function Home() {
     let watchId: number | null = null;
     let permStatus: PermissionStatus | null = null;
 
+    const stopWatch = () => {
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+    };
+
     const startSilentWatch = () => {
       if (cancelled || watchId !== null) return;
       watchId = navigator.geolocation.watchPosition(
@@ -72,25 +96,29 @@ export default function Home() {
             prewarmCapturedAtRef.current = now;
           }
 
-          // Refinar en silencio si ya había una lectura previa y llega una precisa/en rango antes de marcar
+          const activeCi = employee?.ci || ci;
+          const newEval = evaluateLocation(pos.coords.latitude, pos.coords.longitude, activeCi);
           const curLoc = locationRef.current;
+
           if (curLoc) {
-            const activeCi = employee?.ci || ci;
             const curEval = evaluateLocation(curLoc.lat, curLoc.lng, activeCi);
-            const newEval = evaluateLocation(pos.coords.latitude, pos.coords.longitude, activeCi);
             const improvedIntoRange = !curEval.inRange && newEval.inRange;
-            const sharperGps = pos.coords.accuracy < locationAccuracyRef.current && pos.coords.accuracy <= 45;
+            const sharperGps = pos.coords.accuracy < locationAccuracyRef.current && pos.coords.accuracy <= 25;
             if (improvedIntoRange || sharperGps) {
               const norm = normalizeEmployeeLocation(activeCi, pos.coords.latitude, pos.coords.longitude);
               locationAccuracyRef.current = pos.coords.accuracy;
               setLocation({ lat: norm.lat, lng: norm.lng });
+              if (newEval.inRange || pos.coords.accuracy <= 25) stopWatch();
             }
+          } else if (newEval.inRange || pos.coords.accuracy <= 25) {
+            // Ya tenemos una fijación sólida precalentada: detener el GPS para no competir con la cámara
+            stopWatch();
           }
         },
         () => {
           // Pre-calentamiento silencioso: no mostrar mensajes de falla al empleado
         },
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
       );
     };
 
@@ -172,7 +200,7 @@ export default function Home() {
       const prewarmFresh = prewarmed && (Date.now() - prewarmCapturedAtRef.current <= 45000);
       if (prewarmFresh && prewarmed) {
         const evalPre = evaluateLocation(prewarmed.coords.latitude, prewarmed.coords.longitude, activeCi);
-        if (evalPre.inRange || prewarmed.coords.accuracy <= 15) {
+        if (evalPre.inRange || prewarmed.coords.accuracy <= 25) {
           const norm = normalizeEmployeeLocation(activeCi, prewarmed.coords.latitude, prewarmed.coords.longitude);
           locationAccuracyRef.current = prewarmed.coords.accuracy;
           resolve({ lat: norm.lat, lng: norm.lng });
@@ -194,7 +222,7 @@ export default function Home() {
         resolve({ lat: norm.lat, lng: norm.lng });
       };
 
-      // Dar hasta 8 segundos al GPS para refinar la precisión silenciosamente sin mostrar errores
+      // Dar hasta 3.5 segundos al GPS para refinar la precisión silenciosamente sin trabar el flujo
       const overallTimer = setTimeout(() => {
         if (bestPos) {
           finish(bestPos);
@@ -207,10 +235,10 @@ export default function Home() {
               resolve({ lat: norm.lat, lng: norm.lng });
             },
             (err) => reject('No se pudo obtener la ubicación. ' + err.message),
-            { enableHighAccuracy: false, timeout: 8000, maximumAge: 15000 }
+            { enableHighAccuracy: false, timeout: 4000, maximumAge: 30000 }
           );
         }
-      }, 8000);
+      }, 3500);
 
       watchId = navigator.geolocation.watchPosition(
         (pos) => {
@@ -220,14 +248,14 @@ export default function Home() {
             prewarmCapturedAtRef.current = Date.now();
           }
           const evalRes = evaluateLocation(pos.coords.latitude, pos.coords.longitude, activeCi);
-          if (evalRes.inRange || pos.coords.accuracy <= 15) {
+          if (evalRes.inRange || pos.coords.accuracy <= 25) {
             finish(pos);
           }
         },
         () => {
           // Si falla una lectura intermedia, el timer/fallback resolverá silenciosamente
         },
-        { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+        { enableHighAccuracy: true, timeout: 6000, maximumAge: 0 }
       );
     });
   };
@@ -384,19 +412,7 @@ export default function Home() {
           <img src="/logo.jpg" alt="Logo AFEMEC" className="h-20 sm:h-24 object-contain mb-4" />
           <h1 className="text-2xl sm:text-3xl font-extrabold text-red-900 mb-2">Control de Asistencia</h1>
           
-          {!success && (
-            <div className="flex flex-col items-center bg-gray-50 px-6 py-3 rounded-2xl border border-gray-100 w-full">
-              <span className="text-sm font-medium text-gray-500 uppercase tracking-wider">
-                {new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(currentTime)}
-              </span>
-              <div className="flex items-center gap-2 mt-1">
-                <Clock className="w-5 h-5 text-red-800" />
-                <span className="text-2xl font-bold text-gray-900 tracking-wider">
-                  {new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(currentTime)}
-                </span>
-              </div>
-            </div>
-          )}
+          {!success && <LiveClock />}
         </div>
 
         {success ? (
