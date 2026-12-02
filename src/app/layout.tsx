@@ -13,12 +13,40 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://proyecto-asistenciasafemec-ten.vercel.app"),
   title: "Sistema de Asistencia AFEMEC",
   description: "Plataforma de control de marcaciones para funcionarios",
   manifest: "/manifest.json",
   icons: {
-    icon: "/icon-192.png",
+    icon: [
+      { url: "/favicon.ico", sizes: "128x128" },
+      { url: "/icon-192.png", type: "image/png", sizes: "192x192" },
+      { url: "/icon-512.png", type: "image/png", sizes: "512x512" },
+    ],
+    shortcut: "/icon-192.png",
     apple: "/icon-192.png",
+  },
+  openGraph: {
+    title: "Sistema de Asistencia AFEMEC",
+    description: "Plataforma de control de marcaciones para funcionarios",
+    url: "https://proyecto-asistenciasafemec-ten.vercel.app",
+    siteName: "Sistema de Asistencia AFEMEC",
+    locale: "es_PY",
+    type: "website",
+    images: [
+      {
+        url: "/icon-512.png",
+        width: 512,
+        height: 512,
+        alt: "Logo AFEMEC",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary",
+    title: "Sistema de Asistencia AFEMEC",
+    description: "Plataforma de control de marcaciones para funcionarios",
+    images: ["/icon-512.png"],
   },
   appleWebApp: {
     title: "Asistencia AFEMEC",
